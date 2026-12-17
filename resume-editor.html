@@ -1,0 +1,1281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resume Editor</title>
+<!-- Embedded static build of Source Sans 3 ("Resume Sans"). Not Google Fonts: its variable font
+     makes Chrome draw Type3 glyphs in the PDF, which breaks text extraction. See tools/build_fonts.py. -->
+<link rel="stylesheet" href="fonts/resume-fonts.css">
+<style>
+/* =====================================================================
+   PAGE SETUP
+   Margin 0 on @page means Chrome has no room for its own header/footer.
+   The 0.55in margins live inside .page as padding instead.
+   ===================================================================== */
+@page { size: Letter; margin: 0; }
+
+/* =====================================================================
+   RESUME DESIGN (scoped to .rs)
+   ===================================================================== */
+.rs {
+  --ink: #1a1a1a;
+  --muted: #5b6470;
+  --accent: #1d5563;
+  --rule: #cfd5dc;
+  font-family: "Resume Sans", "Source Sans 3", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.22;
+  color: var(--ink);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.rs * { margin: 0; padding: 0; box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+/* Header */
+.rs header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding-bottom: 0.5em;
+  border-bottom: 1.5pt solid var(--accent);
+}
+.rs h1 { font-size: 2.1em; font-weight: 700; line-height: 1.05; letter-spacing: 0.02em; }
+.rs .title { font-size: 1.05em; font-weight: 600; color: var(--accent); margin-top: 0.15em; }
+.rs .contact { text-align: right; font-size: 0.9em; color: var(--muted); line-height: 1.35; }
+.rs .contact a { color: var(--accent); text-decoration: none; }
+
+/* Section headings with hairline */
+.rs h2 {
+  display: flex;
+  align-items: center;
+  gap: 8pt;
+  font-family: "Resume Sans Heading", "Resume Sans", "Source Sans 3", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.95em;
+  font-weight: 700;
+  letter-spacing: 0;              /* 0.12em tracking is built into "Resume Sans Heading" (see tools/build_fonts.py) */
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0.85em 0 0.35em;
+}
+.rs h2::after { content: ""; flex: 1; border-top: 0.75pt solid var(--rule); }
+
+/* Rows and text */
+.rs .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12pt; }
+.rs .row > :last-child:not(:first-child) { white-space: nowrap; flex-shrink: 0; }
+.rs .muted { color: var(--muted); }
+.rs .dates { font-weight: 600; white-space: nowrap; }
+.rs .ctx { color: var(--muted); }
+.rs .proj-link { color: inherit; text-decoration: none; }
+/* " · " separator: one real space each side, widened by one space width (0.2em in this font).
+   Looks like the old "space + nbsp" pair, but extracts as a single space. */
+.rs .sep { word-spacing: 0.2em; }
+
+/* Bullets */
+.rs ul { list-style: none; margin-top: 0.3em; }
+/* The square is a float, not position:absolute. A positioned <li> is painted after all other text,
+   which puts every bullet at the end of the PDF's text stream for readers that go in stream order. */
+.rs li { padding-left: 11pt; margin-bottom: 0.22em; }
+.rs li::before {
+  content: "";
+  float: left;
+  margin: 0.45em 0 0 -10pt;       /* same spot as before: 1pt from the li's left edge, 0.45em down */
+  width: 3.5pt;
+  height: 3.5pt;
+  background: var(--accent);
+}
+
+/* Skills */
+.rs .skills { display: grid; grid-template-columns: 68pt 1fr; column-gap: 8pt; row-gap: 0.15em; }
+.rs .skills .k {
+  font-family: "Resume Sans Label", "Resume Sans", "Source Sans 3", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.88em;
+  font-weight: 600;
+  letter-spacing: 0;              /* 0.06em tracking is built into "Resume Sans Label" */
+  text-transform: uppercase;
+  color: var(--accent);
+  padding-top: 0.1em;
+}
+
+/* Keep-together rules. The editor also places explicit page breaks (.pb, see paginate()), so print
+   matches the preview; these rules are the fallback. A whole .entry is not kept together: a long
+   role would jump to the next page and leave a gap. Its header rows stay with its first bullet. */
+.rs li, .rs .row, .rs .skills > div, .rs .edu-entry, .rs header { break-inside: avoid; page-break-inside: avoid; }
+.rs h2, .rs .entry > .row, .rs .entry:not(:has(li)) { break-after: avoid; page-break-after: avoid; }
+.rs .entry + .entry { margin-top: 0.45em; }
+.rs .edu-entry + .edu-entry { margin-top: 0.3em; }
+
+/* The physical sheet */
+.page {
+  position: relative;
+  box-sizing: border-box;
+  width: 8.5in;
+  min-height: 11in;
+  padding: 0.55in;
+  background: #fff;
+}
+.page .content { display: flow-root; }   /* contains child margins so height is measured exactly */
+/* Page boundaries in the preview (one tall sheet, a dashed line every 11in). Not printed. */
+.page .pagebreak {
+  position: absolute;
+  left: 0; right: 0;
+  border-top: 1.5px dashed #9aa3ad;
+  pointer-events: none;
+}
+.page .pagebreak span {
+  position: absolute;
+  left: 3px; top: 0; transform: translateY(-50%);   /* sits in the left margin, clear of the text */
+  font: 600 9.5px/1 system-ui, -apple-system, sans-serif;
+  color: #6b7480;
+  background: #fff;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+
+/* =====================================================================
+   EDITOR UI
+   ===================================================================== */
+:root {
+  --ui-bg: #f5f6f8;
+  --ui-panel: #ffffff;
+  --ui-ink: #17202a;
+  --ui-sub: #5f6b78;
+  --ui-line: #e1e5ea;
+  --ui-line-strong: #c9d0d8;
+  --ui-focus: #2563eb;
+  --ui-ok-bg: #e7f6ec; --ui-ok-ink: #17663a; --ui-ok-line: #b6e3c6;
+  --ui-bad-bg: #fdecec; --ui-bad-ink: #a61b1b; --ui-bad-line: #f3c0c0;
+  --ui-stage: #e4e7eb;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+
+/* Toolbar */
+.bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--ui-panel);
+  border-bottom: 1px solid var(--ui-line);
+}
+.bar h1 { font-size: 14px; font-weight: 650; margin: 0 8px 0 0; letter-spacing: 0.01em; }
+.bar .spacer { flex: 1; }
+.bar .saved { color: var(--ui-sub); font-size: 12px; min-width: 90px; }
+.btn {
+  appearance: none; border: 1px solid var(--ui-line-strong); background: #fff; color: var(--ui-ink);
+  font: inherit; font-weight: 550; padding: 6px 11px; border-radius: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.btn:hover { background: #f2f4f7; }
+.btn:focus-visible, .icon:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.btn.primary { background: #17202a; border-color: #17202a; color: #fff; }
+.btn.primary:hover { background: #2b3642; }
+.accent-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-sub); font-weight: 550; }
+.accent-pick input[type=color] { width: 30px; height: 26px; padding: 0; border: 1px solid var(--ui-line-strong); border-radius: 5px; background: none; cursor: pointer; }
+
+/* Split */
+.split { display: grid; grid-template-columns: minmax(380px, 470px) 1fr; min-height: 0; }
+.editor { overflow-y: auto; padding: 14px 14px 80px; border-right: 1px solid var(--ui-line); }
+.pane { overflow: auto; background: var(--ui-stage); display: flex; flex-direction: column; min-width: 0; }
+
+/* Status bar */
+.status {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px; font-weight: 600; font-size: 13px;
+  border-bottom: 1px solid transparent;
+}
+.status.ok { background: var(--ui-ok-bg); color: var(--ui-ok-ink); border-color: var(--ui-ok-line); }
+.status.bad { background: var(--ui-bad-bg); color: var(--ui-bad-ink); border-color: var(--ui-bad-line); }
+.status .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.status .detail { font-weight: 450; opacity: 0.85; }
+
+.stage { padding: 24px; flex: 1; }
+.sizer { margin: 0 auto; }
+.scaler { transform-origin: 0 0; width: 8.5in; }
+.scaler .page { box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.08); }
+
+/* Form */
+details.sec {
+  background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: 10px;
+  margin-bottom: 12px;
+}
+details.sec > summary {
+  list-style: none; cursor: pointer; user-select: none;
+  padding: 11px 14px; font-weight: 650; font-size: 13.5px;
+  display: flex; align-items: center; gap: 8px;
+}
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::before {
+  content: ""; width: 6px; height: 6px; border-right: 1.5px solid var(--ui-sub); border-bottom: 1.5px solid var(--ui-sub);
+  transform: rotate(-45deg); transition: transform .15s; margin-right: 2px;
+}
+details.sec[open] > summary::before { transform: rotate(45deg); }
+details.sec > summary .count { color: var(--ui-sub); font-weight: 500; font-size: 12px; }
+.sec-body { padding: 0 14px 14px; display: grid; gap: 10px; }
+
+.f { display: grid; gap: 3px; min-width: 0; }
+.f > span { font-size: 11.5px; font-weight: 600; color: var(--ui-sub); }
+.f input[type=text], .f textarea {
+  width: 100%; font: inherit; color: var(--ui-ink);
+  padding: 6px 8px; border: 1px solid var(--ui-line-strong); border-radius: 6px; background: #fff;
+}
+.f textarea { resize: vertical; field-sizing: content; min-height: 2.4em; line-height: 1.4; }
+.f input:focus, .f textarea:focus { outline: none; border-color: var(--ui-focus); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.hint { color: var(--ui-sub); font-size: 11.5px; margin: -2px 0 0; }
+.sub { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ui-sub); margin-top: 4px; }
+
+.card { border: 1px solid var(--ui-line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; background: #fbfcfd; }
+.card-head { display: flex; align-items: center; gap: 8px; }
+.card-head strong { font-size: 12.5px; }
+.card-head .tools { margin-left: auto; }
+
+.line-item { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 6px; align-items: center; }
+.skill-item { display: grid; grid-template-columns: 110px 1fr auto; gap: 6px; align-items: start; }
+.edu-item { display: grid; grid-template-columns: 1fr 1fr 90px auto; gap: 6px; align-items: start; }
+.line-item input[type=text], .skill-item input, .skill-item textarea, .edu-item input {
+  width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--ui-line-strong); border-radius: 6px; background: #fff; color: var(--ui-ink);
+}
+.skill-item textarea { resize: vertical; field-sizing: content; min-height: 2.4em; }
+.line-item input:focus, .skill-item input:focus, .skill-item textarea:focus, .edu-item input:focus {
+  outline: none; border-color: var(--ui-focus); box-shadow: 0 0 0 3px rgba(37,99,235,.15);
+}
+.chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ui-sub); white-space: nowrap; }
+
+.bullets { display: grid; gap: 6px; }
+.bullet { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: start; }
+.bullet .pair { display: grid; gap: 4px; }
+.bullet textarea {
+  width: 100%; font: inherit; line-height: 1.4; padding: 5px 8px 5px 10px; border: 1px solid var(--ui-line-strong);
+  border-radius: 6px; background: #fff; resize: vertical; field-sizing: content; min-height: 2.2em;
+}
+.bullet textarea.ctx { color: #5b6470; border-left: 3px solid #aab3bd; }
+.bullet textarea.act { color: var(--ui-ink); border-left: 3px solid var(--ui-ink); }
+.bullet textarea:focus { outline: none; border-color: var(--ui-focus); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+.bullet textarea::placeholder { color: #a0a9b3; }
+
+.tools { display: inline-flex; gap: 2px; }
+.icon {
+  appearance: none; border: 1px solid transparent; background: none; color: var(--ui-sub);
+  width: 26px; height: 26px; border-radius: 5px; cursor: pointer; display: inline-grid; place-items: center; padding: 0;
+}
+.icon:hover:not(:disabled) { background: #eceff3; color: var(--ui-ink); }
+.icon.del:hover:not(:disabled) { background: #fdecec; color: #a61b1b; }
+.icon:disabled { opacity: .3; cursor: default; }
+.icon svg { width: 14px; height: 14px; }
+.add {
+  appearance: none; justify-self: start; border: 1px dashed var(--ui-line-strong); background: none;
+  color: var(--ui-sub); font: inherit; font-weight: 600; font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+}
+.add:hover { color: var(--ui-ink); border-color: var(--ui-sub); background: #fff; }
+.add:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.legend { display: flex; gap: 12px; font-size: 11.5px; color: var(--ui-sub); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+/* Versions */
+[hidden] { display: none !important; }
+.seg { display: inline-flex; border: 1px solid var(--ui-line-strong); border-radius: 7px; padding: 2px; background: #f2f4f7; gap: 2px; }
+.seg button {
+  appearance: none; border: 0; background: none; font: inherit; font-weight: 550; color: var(--ui-sub);
+  padding: 4px 10px; border-radius: 5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.seg button[aria-pressed="true"] { background: #fff; color: var(--ui-ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.seg button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.vsolo { display: inline-flex; align-items: center; gap: 6px; font-weight: 550; padding: 5px 10px; border: 1px solid var(--ui-line); border-radius: 7px; background: #f7f8fa; }
+.vsub { font-size: 11.5px; font-weight: 500; color: var(--ui-sub); }
+.seg button[data-view="current"] .vsub { color: #a15c00; }
+.accent-pick input:disabled { opacity: .45; cursor: not-allowed; }
+
+fieldset.formset { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.formset:disabled .add, fieldset.formset:disabled .tools { display: none; }
+fieldset.formset:disabled input[type=text], fieldset.formset:disabled textarea { background: #f7f8fa; color: var(--ui-ink); }
+fieldset.formset:disabled .bullet textarea.ctx { color: #5b6470; }
+
+/* Fields that differ from the original */
+.f input.chg, .f textarea.chg, .line-item input.chg, .skill-item .chg, .edu-item input.chg { border-color: #e0a84a; background: #fffaf0; }
+.bullet textarea.chg { background: #fffaf0; border-top-color: #e0a84a; border-right-color: #e0a84a; border-bottom-color: #e0a84a; }
+
+.banner { border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px; line-height: 1.45; border: 1px solid; }
+.banner.info { background: #eef4ff; border-color: #c9dafc; color: #1e3a8a; }
+.banner.warn { background: #fff7e8; border-color: #f2d49b; color: #7a4a00; }
+.banner.bad { background: var(--ui-bad-bg); border-color: var(--ui-bad-line); color: var(--ui-bad-ink); }
+.banner-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.btn.sm { padding: 4px 9px; font-size: 12px; }
+
+/* Toast */
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(20px);
+  background: #17202a; color: #fff; padding: 9px 12px 9px 14px; border-radius: 8px; display: flex; gap: 12px; align-items: center;
+  box-shadow: 0 8px 24px rgba(0,0,0,.2); opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 10;
+}
+.toast.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+.toast button { background: none; border: 0; color: #93c5fd; font: inherit; font-weight: 650; cursor: pointer; padding: 2px 4px; }
+
+@media (max-width: 900px) {
+  .app { height: auto; }
+  .split { grid-template-columns: 1fr; }
+  .editor { border-right: 0; overflow: visible; padding-bottom: 14px; }
+  .pane { min-height: 70vh; }
+}
+
+/* =====================================================================
+   PRINT: only the sheet, on as many pages as it needs.
+   box-decoration-break: clone repeats the sheet's 0.55in padding at every page break, so each page
+   keeps its margins while @page stays at margin 0 (no room for Chrome's own header/footer).
+   ===================================================================== */
+@media print {
+  html, body { height: auto; background: #fff; }
+  .bar, .editor, .status, .toast, .page .pagebreak, #importFile { display: none !important; }
+  .app, .split, .pane, .stage { display: block; height: auto; min-height: 0; overflow: visible; padding: 0; margin: 0; background: none; border: 0; }
+  .sizer { width: auto !important; height: auto !important; margin: 0; }
+  .scaler { transform: none !important; }
+  .scaler .page { box-shadow: none; }
+  .page { width: 8.5in; height: auto; min-height: 0 !important; overflow: visible; margin: 0;
+          -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .rs .pb { margin-top: 0 !important; break-before: page; page-break-before: always; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <h1>Resume Editor</h1>
+    <div id="versions" class="versions"></div>
+    <label class="accent-pick" title="Accent color">Accent <input type="color" id="accent"></label>
+    <span class="spacer"></span>
+    <span class="saved" id="saved" aria-live="polite"></span>
+    <button class="btn" id="btnRollback" hidden title="Discard the current draft and go back to the original">Roll back to original</button>
+    <button class="btn" id="btnImport" title="Load a JSON backup">Import JSON</button>
+    <button class="btn" id="btnExport" title="Save all fields as a JSON file">Export JSON</button>
+    <button class="btn" id="btnLlm" title="Export current draft as llm-handoff.json for drafts/llm-handoff.json (temporary LLM handoff)">LLM</button>
+    <button class="btn primary" id="btnPdf" title="Opens the print dialog. Choose “Save as PDF”.">Download PDF</button>
+  </div>
+  <div class="split">
+    <div class="editor" id="form"></div>
+    <div class="pane" id="pane">
+      <div class="status" id="status" role="status"></div>
+      <div class="stage" id="stage">
+        <div class="sizer" id="sizer">
+          <div class="scaler" id="scaler">
+            <div class="page rs" id="page">
+              <div class="content" id="content"></div>
+              <div id="pagebreaks"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastUndo">Undo</button></div>
+
+<!-- =====================================================================
+     ORIGINAL CONTENT
+     The committed "Original" version of the resume, as strict JSON.
+     The editor's "Roll back to original" returns to exactly this.
+     Edit rules and the schema live in AGENTS.md.
+     ===================================================================== -->
+<script type="application/json" id="original-data">
+{
+  "version": 1,
+  "accent": "#1d5563",
+  "name": "Jordan Avery Rivera",
+  "title": "Senior Software Engineer",
+  "contacts": [
+    {
+      "text": "jordan.rivera@example.com",
+      "url": "mailto:jordan.rivera@example.com",
+      "newLine": false
+    },
+    {
+      "text": "555-555-0142",
+      "url": "",
+      "newLine": false
+    },
+    {
+      "text": "example.com/jordan",
+      "url": "https://example.com/jordan",
+      "newLine": true
+    },
+    {
+      "text": "Denver, CO",
+      "url": "",
+      "newLine": false
+    }
+  ],
+  "headings": {
+    "summary": "Summary",
+    "experience": "Experience",
+    "projects": "Project",
+    "skills": "Skills",
+    "education": "Education"
+  },
+  "summary": "Senior Software Engineer with eight years building logistics and scheduling software in Go, Python, and React. Technical lead for a four-person team that runs route planning for a regional delivery network. Recent work focuses on making slow planning jobs fast enough to use interactively.",
+  "experience": [
+    {
+      "company": "Northwind Freight",
+      "note": "",
+      "title": "Senior Software Engineer / Technical Lead",
+      "location": "Denver, CO",
+      "subline": "Route Planning Team",
+      "dates": "Mar 2021 – Present",
+      "bullets": [
+        {
+          "context": "Dispatchers waited up to 20 minutes for a new route plan after a truck broke down.",
+          "action": "Rewrote the planner to recompute only the affected routes, bringing a typical replan down to under a minute."
+        },
+        {
+          "context": "Delivery estimates were calculated separately in three applications and often disagreed.",
+          "action": "Moved the calculation into one Go service with a versioned API and migrated all three applications to it."
+        },
+        {
+          "context": "Map provider costs grew with every new depot.",
+          "action": "Added a distance cache keyed on road segment, cutting paid lookups by about half."
+        },
+        {
+          "context": "",
+          "action": "Technical lead for a four-person team: run design and code reviews, plan releases, and mentor two junior engineers."
+        }
+      ]
+    },
+    {
+      "company": "Bluebird Scheduling",
+      "note": "",
+      "title": "Software Engineer",
+      "location": "Boulder, CO",
+      "subline": "Calendar Platform",
+      "dates": "Jun 2018 – Feb 2021",
+      "bullets": [
+        {
+          "context": "Two customers could book the same appointment slot during busy periods.",
+          "action": "Added slot reservations with a short expiry in PostgreSQL, which ended double bookings."
+        },
+        {
+          "context": "Every release needed a manual pass through the booking flow.",
+          "action": "Wrote an end-to-end test suite in Playwright and ran it on each pull request, so the team could release daily."
+        },
+        {
+          "context": "",
+          "action": "Built the React calendar view used by clinics and salons, including keyboard navigation and screen reader support."
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Trailhead",
+      "url": "https://example.com/trailhead",
+      "tag": "Personal",
+      "date": "May 2025",
+      "bullets": [
+        {
+          "context": "Trail conditions were spread across several park websites.",
+          "action": "Built a small web app that collects them daily and shows them on one map, with email alerts for closures."
+        }
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "label": "Languages",
+      "items": "Go, Python, TypeScript, SQL"
+    },
+    {
+      "label": "Backend",
+      "items": "gRPC, REST, FastAPI, PostgreSQL, Redis, RabbitMQ"
+    },
+    {
+      "label": "Frontend",
+      "items": "React, Next.js, Playwright, Accessibility"
+    },
+    {
+      "label": "Platform",
+      "items": "Docker, Kubernetes, Terraform, GitHub Actions, Grafana"
+    }
+  ],
+  "education": [
+    {
+      "degree": "B.S. Computer Science",
+      "school": "Example State University",
+      "date": "May 2018"
+    }
+  ]
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------
+     Constants
+     ------------------------------------------------------------------ */
+  const STORE_KEY = 'resume-editor:draft';
+  const UI_KEY = 'resume-editor:ui';
+  const BASE_PT = 10.5;          // body font size (fixed; long resumes flow onto more pages)
+  const DPI = 96;
+  const PAGE_IN = 11;            // US Letter height
+  const LIMIT_IN = 9.9;          // content per page: 11in − 2×0.55in margins (fonts are embedded, so screen and print measure the same)
+  const SEP = '<span class="sep"> · </span>';
+
+  const DEFAULTS = {
+    accent: '#1d5563',
+    headings: { summary: 'Summary', experience: 'Experience', projects: 'Projects', skills: 'Skills', education: 'Education' }
+  };
+
+  const TEMPLATES = {
+    contact: () => ({ text: '', url: '', newLine: false }),
+    bullet: () => ({ context: '', action: '' }),
+    role: () => ({ company: '', note: '', title: '', location: '', subline: '', dates: '', bullets: [TEMPLATES.bullet()] }),
+    project: () => ({ name: '', url: '', tag: '', date: '', bullets: [TEMPLATES.bullet()] }),
+    skill: () => ({ label: '', items: '' }),
+    edu: () => ({ degree: '', school: '', date: '' })
+  };
+
+  /* ------------------------------------------------------------------
+     Helpers
+     ------------------------------------------------------------------ */
+  const $ = (id) => document.getElementById(id);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const str = (v) => (typeof v === 'string' ? v : (v == null ? '' : String(v)));
+  const esc = (s) => str(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const escSep = (s) => esc(s).replace(/\s*·\s*/g, SEP);   // lets you type " · " as the separator
+
+  /** Turns what you type in a link field into a safe href (or '' if not a link). */
+  function toHref(u) {
+    u = str(u).trim();
+    if (!u) return '';
+    if (/^(https?:|mailto:|tel:)/i.test(u)) return u;
+    if (/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(u)) return 'mailto:' + u;
+    if (/^\+?[\d\s().-]{7,}$/.test(u)) return 'tel:' + u.replace(/[^\d+]/g, '');
+    if (/^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(u)) return 'https://' + u;
+    return '';
+  }
+
+  function getPath(obj, path) {
+    return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  }
+  function setPath(obj, path, value) {
+    const keys = path.split('.');
+    const last = keys.pop();
+    const target = keys.reduce((o, k) => o[k], obj);
+    target[last] = value;
+  }
+
+  /** Fills any missing fields so imported or old data can't break rendering. */
+  function normalize(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const bullets = (v) => arr(v).map((b) => ({ context: str(b && b.context), action: str(b && b.action) }));
+    const h = r.headings && typeof r.headings === 'object' ? r.headings : {};
+    return {
+      version: 1,
+      accent: /^#[0-9a-f]{6}$/i.test(str(r.accent)) ? r.accent.toLowerCase() : DEFAULTS.accent,
+      name: str(r.name),
+      title: str(r.title),
+      contacts: arr(r.contacts).map((c) => ({ text: str(c && c.text), url: str(c && c.url), newLine: !!(c && c.newLine) })),
+      headings: {
+        summary: str(h.summary ?? DEFAULTS.headings.summary),
+        experience: str(h.experience ?? DEFAULTS.headings.experience),
+        projects: str(h.projects ?? DEFAULTS.headings.projects),
+        skills: str(h.skills ?? DEFAULTS.headings.skills),
+        education: str(h.education ?? DEFAULTS.headings.education)
+      },
+      summary: str(r.summary),
+      experience: arr(r.experience).map((x) => ({
+        company: str(x && x.company), note: str(x && x.note), title: str(x && x.title),
+        location: str(x && x.location), subline: str(x && x.subline), dates: str(x && x.dates),
+        bullets: bullets(x && x.bullets)
+      })),
+      projects: arr(r.projects).map((x) => ({
+        name: str(x && x.name), url: str(x && x.url), tag: str(x && x.tag), date: str(x && x.date),
+        bullets: bullets(x && x.bullets)
+      })),
+      skills: arr(r.skills).map((x) => ({ label: str(x && x.label), items: str(x && x.items) })),
+      education: arr(r.education).map((x) => ({ degree: str(x && x.degree), school: str(x && x.school), date: str(x && x.date) }))
+    };
+  }
+
+  function fileBase() {
+    const parts = str(shown().name).trim().split(/\s+/).filter(Boolean)
+      .map((p) => p.normalize('NFKD').replace(/[^\w-]/g, ''))
+      .filter(Boolean);
+    if (!parts.length) return 'Resume';
+    const first = parts[0];
+    const last = parts.length > 1 ? parts[parts.length - 1] : '';
+    return [first, last, 'Resume'].filter(Boolean).join('_');
+  }
+
+  /* ------------------------------------------------------------------
+     Versions
+     ORIGINAL = the JSON block in this file (committed, read-only here).
+     Current  = your working draft, kept in the browser only while it
+                differs from the original. When the two are identical
+                there is just one version: the original.
+     ------------------------------------------------------------------ */
+  let originalError = '';
+  function readOriginal() {
+    try {
+      return JSON.parse($('original-data').textContent);
+    } catch (e) {
+      originalError = 'The original-data JSON block in resume-editor.html is not valid JSON (' + e.message + '). Showing an empty resume.';
+      return {};
+    }
+  }
+  const ORIGINAL = normalize(readOriginal());
+  const ORIGINAL_JSON = JSON.stringify(ORIGINAL);
+  const ORIGINAL_HASH = hash(ORIGINAL_JSON);
+
+  function hash(s) {
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  const sameAsOriginal = (d) => JSON.stringify(d) === ORIGINAL_JSON;
+
+  /** Leaf-by-leaf comparison, used for the "N changes" count. */
+  function flatten(o, prefix, out) {
+    out = out || {};
+    if (o && typeof o === 'object') {
+      for (const k of Object.keys(o)) flatten(o[k], prefix ? prefix + '.' + k : k, out);
+      if (Array.isArray(o) && !o.length) out[prefix] = '[]';
+    } else out[prefix] = o;
+    return out;
+  }
+  function changeCount(d) {
+    const a = flatten(ORIGINAL, ''), b = flatten(d, '');
+    let n = 0;
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[k] !== b[k]) n++;
+    return n;
+  }
+
+  /* ------------------------------------------------------------------
+     Storage (all access wrapped; the editor works without it)
+     Stored only when the draft differs from the original:
+       { base: <hash of the original it was made from>, savedAt, data }
+     ------------------------------------------------------------------ */
+  const OLD_STORE_KEY = 'resume-editor:v1';
+  let storageOk = true;
+  let staleBase = false;
+  function load() {
+    try {
+      let raw = localStorage.getItem(STORE_KEY), base = null, draft = null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        base = parsed.base || null;
+        draft = normalize(parsed.data);
+      } else if ((raw = localStorage.getItem(OLD_STORE_KEY))) {
+        draft = normalize(JSON.parse(raw));      // autosave from the first version of the editor
+        localStorage.removeItem(OLD_STORE_KEY);
+      }
+      if (!draft || sameAsOriginal(draft)) { localStorage.removeItem(STORE_KEY); return null; }
+      staleBase = !!base && base !== ORIGINAL_HASH;
+      return draft;
+    } catch (e) { storageOk = false; return null; }
+  }
+  let saveTimer = null;
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 350);
+  }
+  function save() {
+    try {
+      if (sameAsOriginal(data)) {
+        localStorage.removeItem(STORE_KEY);
+        $('saved').textContent = 'No edits';
+      } else {
+        localStorage.setItem(STORE_KEY, JSON.stringify({ base: ORIGINAL_HASH, savedAt: new Date().toISOString(), data }));
+        $('saved').textContent = 'Draft saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      }
+      storageOk = true;
+    } catch (e) {
+      storageOk = false;
+      $('saved').textContent = 'Autosave unavailable — use Export';
+    }
+  }
+  function loadUI() {
+    try { return JSON.parse(localStorage.getItem(UI_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveUI() {
+    try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) { /* ignore */ }
+  }
+
+  let data = load() || clone(ORIGINAL);           // the Current draft (equals the original when there are no edits)
+  let view = 'current';                          // 'current' | 'original' (read-only)
+  const hasEdits = () => !sameAsOriginal(data);
+  const viewingOriginal = () => view === 'original' && hasEdits();
+  const shown = () => (viewingOriginal() ? ORIGINAL : data);
+  const ui = Object.assign({ open: { header: true, summary: true, experience: true, projects: true, skills: true, education: true } }, loadUI());
+
+  /* ------------------------------------------------------------------
+     Resume rendering
+     ------------------------------------------------------------------ */
+  function bulletsHtml(list) {
+    const items = list.filter((b) => b.context.trim() || b.action.trim()).map((b) => {
+      const c = b.context.trim(), a = b.action.trim();
+      return '<li>' + (c ? '<span class="ctx">' + esc(c) + '</span>' : '') + (c && a ? ' ' : '') + esc(a) + '</li>';
+    });
+    return items.length ? '<ul>' + items.join('') + '</ul>' : '';
+  }
+
+  function section(d, key, inner) {
+    if (!inner) return '';
+    return '<section><h2>' + esc(d.headings[key]) + '</h2>' + inner + '</section>';
+  }
+
+  function renderResume(d) {
+    const contacts = d.contacts.filter((c) => c.text.trim()).map((c, i) => {
+      const href = toHref(c.url);
+      const inner = href ? '<a href="' + esc(href) + '">' + esc(c.text.trim()) + '</a>' : esc(c.text.trim());
+      return (i === 0 ? '' : (c.newLine ? '<br>' : SEP)) + inner;
+    }).join('');
+
+    let html = '<header><div><h1>' + esc(d.name) + '</h1>' +
+      (d.title.trim() ? '<div class="title">' + esc(d.title) + '</div>' : '') +
+      '</div><div class="contact">' + contacts + '</div></header>';
+
+    html += section(d, 'summary', d.summary.trim() ? '<p>' + esc(d.summary.trim()) + '</p>' : '');
+
+    html += section(d, 'experience', d.experience.map((r) => {
+      const left = [
+        r.company.trim() ? '<strong>' + esc(r.company.trim()) + '</strong>' + (r.note.trim() ? ' ' + esc(r.note.trim()) : '') : '',
+        r.title.trim() ? '<strong>' + esc(r.title.trim()) + '</strong>' : ''
+      ].filter(Boolean).join(SEP);
+      let out = '<div class="entry">';
+      if (left || r.location.trim()) out += '<div class="row"><span>' + left + '</span><span class="muted">' + esc(r.location) + '</span></div>';
+      if (r.subline.trim() || r.dates.trim()) out += '<div class="row"><span class="muted">' + escSep(r.subline.trim()) + '</span><span class="dates">' + esc(r.dates) + '</span></div>';
+      out += bulletsHtml(r.bullets) + '</div>';
+      return out;
+    }).join(''));
+
+    html += section(d, 'projects', d.projects.map((p) => {
+      const href = toHref(p.url);
+      const nm = esc(p.name.trim());
+      const name = '<strong>' + (href ? '<a class="proj-link" href="' + esc(href) + '">' + nm + '</a>' : nm) + '</strong>';
+      const tag = p.tag.trim() ? '<span class="muted">' + SEP + esc(p.tag.trim()) + '</span>' : '';
+      return '<div class="entry"><div class="row"><span>' + name + tag + '</span><span class="muted">' + esc(p.date) + '</span></div>' +
+        bulletsHtml(p.bullets) + '</div>';
+    }).join(''));
+
+    const skills = d.skills.filter((s) => s.label.trim() || s.items.trim())
+      .map((s) => '<div class="k">' + esc(s.label) + '</div><div>' + esc(s.items) + '</div>').join('');
+    html += section(d, 'skills', skills ? '<div class="skills">' + skills + '</div>' : '');
+
+    html += section(d, 'education', d.education.filter((e) => e.degree.trim() || e.school.trim() || e.date.trim()).map((e) => {
+      const s = e.school.trim(), deg = e.degree.trim(), dt = e.date.trim();
+      const top = s ? '<strong>' + esc(s) + '</strong>' : (deg ? '<strong>' + esc(deg) + '</strong>' : '');
+      const sub = s && deg ? '<div class="muted">' + esc(deg) + '</div>' : '';
+      return '<div class="entry edu-entry">' +
+        (top || dt ? '<div class="row"><span>' + top + '</span><span class="muted">' + esc(dt) + '</span></div>' : '') +
+        sub + '</div>';
+    }).join(''));
+
+    return html;
+  }
+
+  /* ------------------------------------------------------------------
+     Pagination
+     The preview is one tall sheet. paginate() finds where each page ends, pushes the first block
+     that would cross a boundary to the next page (class .pb plus a top margin on screen), and draws
+     a dashed line at each boundary. In print, .pb becomes break-before: page, so the PDF breaks in
+     exactly the same places. Blocks are never split: a bullet, a row, a skills row, an education
+     entry; a heading and an entry's header rows stay with what follows them.
+     ------------------------------------------------------------------ */
+  const pageState = { pages: 1, size: BASE_PT };
+
+  /** Blocks that must stay on one page, in document order. Each is a list of elements. */
+  function breakUnits(content) {
+    const units = [];
+    let glue = [];                                   // elements that must go with the next block
+    const push = (els) => { units.push(glue.concat(els)); glue = []; };
+    for (const node of content.children) {
+      if (node.tagName !== 'SECTION') { push([node]); continue; }
+      for (const child of node.children) {
+        if (child.tagName === 'H2') { glue.push(child); continue; }
+        if (child.classList.contains('entry') && !child.classList.contains('edu-entry')) {
+          const rows = [...child.children].filter((c) => c.classList.contains('row'));
+          const lis = [...child.querySelectorAll(':scope > ul > li')];
+          if (!lis.length) { glue = glue.concat(rows.length ? rows : [child]); continue; }
+          push(rows.concat(lis[0]));
+          lis.slice(1).forEach((li) => push([li]));
+          continue;
+        }
+        if (child.classList.contains('skills')) {
+          const cells = [...child.children];
+          for (let i = 0; i < cells.length; i += 2) push(cells.slice(i, i + 2));
+          continue;
+        }
+        push([child]);
+      }
+    }
+    if (glue.length) push([]);
+    return units;
+  }
+
+  function paginate() {
+    const page = $('page'), content = $('content');
+    page.style.fontSize = BASE_PT + 'pt';
+    page.style.minHeight = '';
+    const PAGE = PAGE_IN * DPI, LIMIT = LIMIT_IN * DPI;
+    const scale = content.getBoundingClientRect().height / (content.offsetHeight || 1) || 1;
+    const top = (el) => (el.getBoundingClientRect().top - content.getBoundingClientRect().top) / scale;
+    const bottom = (el) => (el.getBoundingClientRect().bottom - content.getBoundingClientRect().top) / scale;
+
+    let p = 0;                                       // index of the page being filled
+    for (const unit of breakUnits(content)) {
+      if (!unit.length) continue;
+      const t = Math.min(...unit.map(top)), b = Math.max(...unit.map(bottom));
+      if (b <= p * PAGE + LIMIT) continue;           // fits on this page
+      if (t <= p * PAGE + 1) continue;               // taller than a whole page and already at the top
+      p++;
+      // Push every element that starts the block (both cells of a skills row) down to the page start.
+      const firsts = unit.filter((el) => Math.abs(top(el) - t) < 1);
+      firsts.forEach((el) => el.classList.add('pb'));
+      for (let pass = 0; pass < 3; pass++) {         // margins collapse, so measure and correct
+        const d = p * PAGE - top(firsts[0]);
+        if (Math.abs(d) < 0.5) break;
+        firsts.forEach((el) => { el.style.marginTop = (parseFloat(getComputedStyle(el).marginTop) + d) + 'px'; });
+      }
+    }
+    const pages = p + 1;
+    page.style.minHeight = pages * PAGE_IN + 'in';
+    let marks = '';
+    for (let i = 1; i < pages; i++) marks += '<div class="pagebreak" style="top:' + i * PAGE_IN + 'in"><span>Page ' + (i + 1) + '</span></div>';
+    $('pagebreaks').innerHTML = marks;
+    pageState.pages = pages;
+    pageState.size = BASE_PT;
+    showStatus();
+    updateScale();
+  }
+
+  function showStatus() {
+    const el = $('status');
+    const n = pageState.pages;
+    el.className = 'status ok';
+    el.innerHTML = '<span class="dot"></span>' + n + ' page' + (n === 1 ? '' : 's') +
+      ' <span class="detail">· body text ' + pageState.size + 'pt</span>';
+  }
+
+  function updateScale() {
+    const stage = $('stage'), sizer = $('sizer'), scaler = $('scaler'), page = $('page');
+    const pageW = 8.5 * DPI;
+    const cs = getComputedStyle(stage);
+    const avail = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const s = Math.max(0.2, Math.min(1, avail / pageW));
+    scaler.style.transform = 'scale(' + s + ')';
+    sizer.style.width = pageW * s + 'px';
+    sizer.style.height = page.offsetHeight * s + 'px';
+  }
+
+  let previewQueued = false;
+  function renderPreview() {
+    previewQueued = false;
+    const d = shown();
+    $('content').innerHTML = renderResume(d);
+    $('page').style.setProperty('--accent', d.accent);
+    paginate();
+  }
+  function queuePreview() {
+    if (previewQueued) return;
+    previewQueued = true;
+    requestAnimationFrame(renderPreview);
+  }
+
+  /* ------------------------------------------------------------------
+     Form rendering
+     ------------------------------------------------------------------ */
+  const ICONS = {
+    up: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>',
+    down: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>',
+    del: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>'
+  };
+
+  const val = (p) => esc(getPath(shown(), p));
+  /** ' chg' when this field differs from the original (only marked while editing the draft). */
+  const chg = (p) => (!viewingOriginal() && hasEdits() && getPath(ORIGINAL, p) !== getPath(data, p) ? ' chg' : '');
+  const textInput = (p, label, ph) =>
+    '<label class="f"><span>' + label + '</span><input type="text" class="' + chg(p) + '" data-path="' + p + '" value="' + val(p) + '" placeholder="' + esc(ph || '') + '"></label>';
+  const textArea = (p, label, ph) =>
+    '<label class="f"><span>' + label + '</span><textarea class="' + chg(p) + '" data-path="' + p + '" placeholder="' + esc(ph || '') + '">' + val(p) + '</textarea></label>';
+  const bare = (p, ph, aria) =>
+    '<input type="text" class="' + chg(p) + '" data-path="' + p + '" value="' + val(p) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(aria || ph) + '">';
+
+  function tools(list, i, len, noun) {
+    return '<span class="tools">' +
+      '<button class="icon" data-act="up" data-list="' + list + '" data-i="' + i + '" title="Move ' + noun + ' up" aria-label="Move ' + noun + ' up"' + (i === 0 ? ' disabled' : '') + '>' + ICONS.up + '</button>' +
+      '<button class="icon" data-act="down" data-list="' + list + '" data-i="' + i + '" title="Move ' + noun + ' down" aria-label="Move ' + noun + ' down"' + (i === len - 1 ? ' disabled' : '') + '>' + ICONS.down + '</button>' +
+      '<button class="icon del" data-act="del" data-list="' + list + '" data-i="' + i + '" data-noun="' + noun + '" title="Remove ' + noun + '" aria-label="Remove ' + noun + '">' + ICONS.del + '</button>' +
+      '</span>';
+  }
+  const addBtn = (list, tpl, label) =>
+    '<button class="add" data-act="add" data-list="' + list + '" data-tpl="' + tpl + '">+ ' + label + '</button>';
+
+  function bulletsForm(list) {
+    const arr = getPath(shown(), list);
+    return '<div class="sub">Bullets</div>' +
+      '<div class="legend"><span><i style="background:#aab3bd"></i>Context (renders gray)</span><span><i style="background:#17202a"></i>Action</span></div>' +
+      '<div class="bullets">' + arr.map((b, i) => {
+        const p = list + '.' + i;
+        return '<div class="bullet"><div class="pair">' +
+          '<textarea class="ctx' + chg(p + '.context') + '" data-path="' + p + '.context" placeholder="Context (optional): the situation or problem" aria-label="Bullet ' + (i + 1) + ' context">' + esc(b.context) + '</textarea>' +
+          '<textarea class="act' + chg(p + '.action') + '" data-path="' + p + '.action" placeholder="Action: what you did and the result" aria-label="Bullet ' + (i + 1) + ' action">' + esc(b.action) + '</textarea>' +
+          '</div>' + tools(list, i, arr.length, 'bullet') + '</div>';
+      }).join('') + '</div>' + addBtn(list, 'bullet', 'Add bullet');
+  }
+
+  function sec(key, title, count, body) {
+    return '<details class="sec" data-key="' + key + '"' + (ui.open[key] !== false ? ' open' : '') + '>' +
+      '<summary>' + title + (count != null ? ' <span class="count">' + count + '</span>' : '') + '</summary>' +
+      '<div class="sec-body">' + body + '</div></details>';
+  }
+
+  let staleDismissed = false;
+  function banners() {
+    let b = '';
+    if (originalError) b += '<div class="banner bad">' + esc(originalError) + '</div>';
+    if (viewingOriginal()) {
+      b += '<div class="banner info"><strong>Viewing the original (read-only).</strong> Your draft is untouched. ' +
+        '<span class="banner-actions"><button class="btn sm" data-ui="current">Back to current</button>' +
+        '<button class="btn sm" data-ui="rollback">Roll back to original</button></span></div>';
+    } else if (staleBase && hasEdits() && !staleDismissed) {
+      b += '<div class="banner warn"><strong>The original changed</strong> (in resume-editor.html) after this draft was started. ' +
+        'Your draft is shown as it was. Switch to Original to see the new version, or roll back to adopt it. ' +
+        '<span class="banner-actions"><button class="btn sm" data-ui="dismiss">Dismiss</button></span></div>';
+    }
+    return b;
+  }
+
+  function renderForm() {
+    const d = shown();
+    let h = '';
+
+    h += sec('header', 'Header &amp; contact', null,
+      '<div class="grid2">' + textInput('name', 'Full name') + textInput('title', 'Title') + '</div>' +
+      '<div class="sub">Contact line</div>' +
+      '<p class="hint">Link can be a URL, an email, or blank. Tick “New line” to start a new line in the header.</p>' +
+      d.contacts.map((c, i) =>
+        '<div class="line-item">' + bare('contacts.' + i + '.text', 'Shown text') + bare('contacts.' + i + '.url', 'Link (optional)') +
+        '<label class="chk"><input type="checkbox" data-path="contacts.' + i + '.newLine"' + (c.newLine ? ' checked' : '') + (i === 0 ? ' disabled' : '') + '> New line</label>' +
+        tools('contacts', i, d.contacts.length, 'contact item') + '</div>'
+      ).join('') + addBtn('contacts', 'contact', 'Add contact item'));
+
+    h += sec('summary', 'Summary', null,
+      textInput('headings.summary', 'Section heading') + textArea('summary', 'Summary'));
+
+    h += sec('experience', 'Experience', d.experience.length + (d.experience.length === 1 ? ' role' : ' roles'),
+      textInput('headings.experience', 'Section heading') +
+      d.experience.map((r, i) => {
+        const p = 'experience.' + i;
+        return '<div class="card"><div class="card-head"><strong>Role ' + (i + 1) + '</strong>' + tools('experience', i, d.experience.length, 'role') + '</div>' +
+          '<div class="grid2">' + textInput(p + '.company', 'Company') + textInput(p + '.note', 'After company', 'e.g. (client)') + '</div>' +
+          '<div class="grid2">' + textInput(p + '.title', 'Job title') + textInput(p + '.location', 'Location') + '</div>' +
+          '<div class="grid2">' + textInput(p + '.subline', 'Second line (gray)', 'Employer, dates · Employer, dates') + textInput(p + '.dates', 'Dates (bold, right)') + '</div>' +
+          bulletsForm(p + '.bullets') + '</div>';
+      }).join('') + addBtn('experience', 'role', 'Add role'));
+
+    h += sec('projects', 'Projects', d.projects.length + (d.projects.length === 1 ? ' project' : ' projects'),
+      textInput('headings.projects', 'Section heading') +
+      d.projects.map((pr, i) => {
+        const p = 'projects.' + i;
+        return '<div class="card"><div class="card-head"><strong>Project ' + (i + 1) + '</strong>' + tools('projects', i, d.projects.length, 'project') + '</div>' +
+          '<div class="grid2">' + textInput(p + '.name', 'Name') + textInput(p + '.url', 'Link (optional)', 'github.com/…') + '</div>' +
+          '<div class="grid2">' + textInput(p + '.tag', 'Tag (gray)', 'e.g. Personal') + textInput(p + '.date', 'Date') + '</div>' +
+          bulletsForm(p + '.bullets') + '</div>';
+      }).join('') + addBtn('projects', 'project', 'Add project'));
+
+    h += sec('skills', 'Skills', d.skills.length + ' rows',
+      textInput('headings.skills', 'Section heading') +
+      d.skills.map((s, i) =>
+        '<div class="skill-item">' + bare('skills.' + i + '.label', 'Label', 'Skill group label') +
+        '<textarea class="' + chg('skills.' + i + '.items') + '" data-path="skills.' + i + '.items" placeholder="Comma-separated skills" aria-label="Skills">' + esc(s.items) + '</textarea>' +
+        tools('skills', i, d.skills.length, 'skill row') + '</div>'
+      ).join('') + addBtn('skills', 'skill', 'Add skill row'));
+
+    h += sec('education', 'Education', d.education.length + ' entries',
+      textInput('headings.education', 'Section heading') +
+      d.education.map((e, i) =>
+        '<div class="edu-item">' + bare('education.' + i + '.degree', 'Degree') + bare('education.' + i + '.school', 'School') +
+        bare('education.' + i + '.date', 'Date') + tools('education', i, d.education.length, 'entry') + '</div>'
+      ).join('') + addBtn('education', 'edu', 'Add education'));
+
+    // A disabled fieldset makes every field and button read-only in one go.
+    $('form').innerHTML = banners() + '<fieldset class="formset"' + (viewingOriginal() ? ' disabled' : '') + '>' + h + '</fieldset>';
+  }
+
+  /* ------------------------------------------------------------------
+     Version switcher (toolbar)
+     ------------------------------------------------------------------ */
+  function updateVersionUI() {
+    const el = $('versions');
+    if (!hasEdits()) {
+      el.innerHTML = '<span class="vsolo" title="Your draft matches the original, so there is only one version">Original <span class="vsub">no edits</span></span>';
+      $('btnRollback').hidden = true;
+    } else {
+      const n = changeCount(data);
+      el.innerHTML = '<div class="seg" role="group" aria-label="Version shown">' +
+        '<button data-view="original" aria-pressed="' + (view === 'original') + '" title="The committed original (read-only)">Original</button>' +
+        '<button data-view="current" aria-pressed="' + (view === 'current') + '" title="Your working draft">Current <span class="vsub">' + n + ' change' + (n === 1 ? '' : 's') + '</span></button>' +
+        '</div>';
+      $('btnRollback').hidden = false;
+    }
+    const acc = $('accent');
+    acc.value = shown().accent;
+    acc.disabled = viewingOriginal();
+  }
+
+  function refreshAll() {
+    renderForm();
+    updateVersionUI();
+    renderPreview();
+    scheduleSave();
+  }
+
+  function setView(v) {
+    if (v === view) return;
+    view = v;
+    refreshAll();
+  }
+
+  function rollBack() {
+    if (!hasEdits()) return;
+    const n = changeCount(data);
+    if (!confirm('Roll back to the original?\n\nYour current draft (' + n + ' change' + (n === 1 ? '' : 's') + ') will be discarded. ' +
+      'You can undo right after, or Export it first to keep a copy.')) return;
+    const discarded = data;
+    data = clone(ORIGINAL);
+    view = 'current';
+    staleBase = false;
+    refreshAll();
+    toast('Rolled back to the original', { restore: discarded }, 10000);
+  }
+
+  /* ------------------------------------------------------------------
+     Change pipeline
+     ------------------------------------------------------------------ */
+  function changed() {
+    updateVersionUI();
+    queuePreview();
+    scheduleSave();
+  }
+  function structural(focusSelector) {
+    renderForm();
+    changed();
+    if (focusSelector) {
+      const el = $('form').querySelector(focusSelector);
+      if (el) { el.focus({ preventScroll: false }); el.scrollIntoView({ block: 'nearest' }); }
+    }
+  }
+
+  const form = $('form');
+  form.addEventListener('input', (e) => {
+    const t = e.target, p = t.dataset && t.dataset.path;
+    if (!p || viewingOriginal()) return;
+    const wasEdited = hasEdits();
+    setPath(data, p, t.type === 'checkbox' ? t.checked : t.value);
+    if (t.type !== 'checkbox') t.classList.toggle('chg', getPath(ORIGINAL, p) !== t.value);
+    if (wasEdited && !hasEdits()) form.querySelectorAll('.chg').forEach((x) => x.classList.remove('chg'));
+    changed();
+  });
+
+  form.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (d.matches && d.matches('details.sec')) { ui.open[d.dataset.key] = d.open; saveUI(); }
+  }, true);
+
+  let undoInfo = null, toastTimer = null;
+  function toast(msg, undo, ms) {
+    undoInfo = undo || null;
+    $('toastMsg').textContent = msg;
+    $('toastUndo').hidden = !undo;
+    $('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').classList.remove('show'); undoInfo = null; }, ms || 6000);
+  }
+  $('toastUndo').addEventListener('click', () => {
+    if (!undoInfo) return;
+    const u = undoInfo;
+    undoInfo = null;
+    $('toast').classList.remove('show');
+    if (u.restore) {                       // undo a roll back
+      data = u.restore;
+      view = 'current';
+      refreshAll();
+      return;
+    }
+    if (viewingOriginal()) setView('current');
+    getPath(data, u.list).splice(u.i, 0, u.item);
+    structural('[data-path^="' + u.list + '.' + u.i + '."]');
+  });
+
+  form.addEventListener('click', (e) => {
+    const uiBtn = e.target.closest('button[data-ui]');
+    if (uiBtn) {
+      e.preventDefault();
+      const a = uiBtn.dataset.ui;
+      if (a === 'current') setView('current');
+      else if (a === 'rollback') rollBack();
+      else if (a === 'dismiss') { staleDismissed = true; renderForm(); }
+      return;
+    }
+    const btn = e.target.closest('button[data-act]');
+    if (!btn || viewingOriginal()) return;
+    e.preventDefault();
+    const list = btn.dataset.list;
+    const arr = getPath(data, list);
+    const i = +btn.dataset.i;
+    switch (btn.dataset.act) {
+      case 'add': {
+        arr.push(TEMPLATES[btn.dataset.tpl]());
+        structural('[data-path^="' + list + '.' + (arr.length - 1) + '."]');
+        break;
+      }
+      case 'del': {
+        const [item] = arr.splice(i, 1);
+        structural(null);
+        toast('Removed ' + (btn.dataset.noun || 'item'), { list, i, item });
+        break;
+      }
+      case 'up':
+      case 'down': {
+        const j = btn.dataset.act === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= arr.length) return;
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+        const sel = 'button[data-act="' + btn.dataset.act + '"][data-list="' + list + '"][data-i="' + j + '"]';
+        structural(null);
+        let f = form.querySelector(sel);
+        if (!f || f.disabled) f = form.querySelector('button[data-list="' + list + '"][data-i="' + j + '"]:not(:disabled)');
+        if (f) f.focus();
+        break;
+      }
+    }
+  });
+
+  /* ------------------------------------------------------------------
+     Toolbar
+     ------------------------------------------------------------------ */
+  $('versions').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-view]');
+    if (b) setView(b.dataset.view);
+  });
+  $('btnRollback').addEventListener('click', rollBack);
+
+  const accent = $('accent');
+  accent.addEventListener('input', () => {
+    if (viewingOriginal()) return;
+    data.accent = accent.value.toLowerCase();
+    changed();
+  });
+
+  $('btnExport').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(shown(), null, 2) + '\n'], { type: 'application/json' });
+    const a = document.createElement('a');
+    const d = new Date();
+    const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const which = hasEdits() && !viewingOriginal() ? 'draft' : 'original';
+    a.href = URL.createObjectURL(blob);
+    a.download = fileBase() + '_' + which + '_' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  // Temporary UI -> LLM handoff export (see AGENTS.md; intended to be removed or enhanced later).
+  $('btnLlm').addEventListener('click', async () => {
+    const filename = 'llm-handoff.json';
+    const text = JSON.stringify(data, null, 2) + '\n';
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: filename,
+          types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }]
+        });
+        const w = await handle.createWritable();
+        await w.write(text);
+        await w.close();
+        toast('Saved ' + handle.name + ' for LLM handoff', null, 6000);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    const blob = new Blob([text], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast('Exported ' + filename + ' — save or move it to drafts/' + filename, null, 8000);
+  });
+
+  $('btnImport').addEventListener('click', () => $('importFile').click());
+  $('importFile').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== 'object' || !('name' in parsed || 'experience' in parsed)) throw new Error('This file does not look like a resume export.');
+      if (hasEdits() && !confirm('Replace your current draft with “' + file.name + '”?\n\nThe original is not affected. Export first if you want to keep this draft.')) return;
+      const prev = data;
+      data = normalize(parsed);
+      view = 'current';
+      refreshAll();
+      if (sameAsOriginal(data)) toast(file.name + ' matches the original');
+      else toast('Imported ' + file.name + ' as the current draft', { restore: prev }, 10000);
+    } catch (err) {
+      alert('Could not import that file.\n\n' + (err && err.message ? err.message : err));
+    }
+  });
+
+  /* ------------------------------------------------------------------
+     Download PDF (print only the page, named Firstname_Lastname_Resume)
+     ------------------------------------------------------------------ */
+  let savedTitle = document.title;
+  function setPrintTitle() { savedTitle = document.title === fileBase() ? savedTitle : document.title; document.title = fileBase(); }
+  function restoreTitle() { document.title = savedTitle; }
+  window.addEventListener('beforeprint', () => { renderPreview(); setPrintTitle(); });
+  window.addEventListener('afterprint', restoreTitle);
+
+  function downloadPdf() {
+    renderPreview();
+    setPrintTitle();
+    window.print();
+  }
+  $('btnPdf').addEventListener('click', downloadPdf);
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      downloadPdf();
+    }
+  });
+
+  /* ------------------------------------------------------------------
+     Boot
+     ------------------------------------------------------------------ */
+  renderForm();
+  updateVersionUI();
+  renderPreview();
+  $('saved').textContent = !storageOk ? 'Autosave unavailable — use Export' : (hasEdits() ? 'Draft restored' : 'No edits');
+
+  // Web fonts change line wrapping, so re-measure once they arrive.
+  if (document.fonts) {
+    document.fonts.ready.then(renderPreview).catch(() => {});
+    document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', renderPreview);
+  }
+  if (window.ResizeObserver) new ResizeObserver(updateScale).observe($('stage'));
+  else window.addEventListener('resize', updateScale);
+})();
+</script>
+</body>
+</html>
