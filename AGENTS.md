@@ -43,8 +43,8 @@ The owner pastes this file plus an exported JSON and says what they want.
 1. Apply the change following **Writing rules**.
 2. Reply with the **complete** JSON in one ```json code block, same schema and key order, nothing
    omitted. Don't send a partial or "…rest unchanged" version, because the owner imports the whole file.
-3. After the block, list what changed (section → short before/after), and say whether you expect
-   how many pages it will take (see **Page budget**).
+3. After the block, list what changed (section → short before/after), and say
+   how many pages you expect it to take (see **Page budget**).
 
 The owner then clicks **Import**. It becomes the Current draft, they compare it against the
 Original with the toggle, and **Undo** (shown briefly) or a checkpoint brings the previous resume back.
