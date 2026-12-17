@@ -1514,5 +1514,15 @@ dialog.guard p { margin: 0 0 16px; }
   else window.addEventListener('resize', updateScale);
 })();
 </script>
+<!-- Anonymous visit counts for the hosted site only. Sends no resume content; never runs from a local file. -->
+<script>
+if (location.protocol === 'https:') {
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+  const s = document.createElement('script');
+  s.defer = true;
+  s.src = '/_vercel/insights/script.js';
+  document.head.appendChild(s);
+}
+</script>
 </body>
 </html>

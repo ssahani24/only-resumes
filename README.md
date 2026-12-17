@@ -87,6 +87,8 @@ whatever you share with it, so remove your contact details first if you prefer.
 
 ## Good to know
 
+- The live site counts visits anonymously. It does not collect anything you type, and a copy you open from
+  your own computer does not count visits at all.
 - Resumes and checkpoints are stored only in your browser. Clearing site data deletes them, so use
   **Export** to keep a copy.
 - It works best in Chrome on a computer. Safari and Firefox have not been tested.
