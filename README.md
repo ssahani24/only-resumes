@@ -99,7 +99,11 @@ font. There is no framework, dependency, or build step.
 
 To run it locally, clone the repo and open `resume-editor.html` in Chrome.
 
-To check the page count from the command line (needs Python 3 and Chrome):
+### For AI coding agents
+
+You can skip this if you are just using the editor, which already shows the page count. AI agents such as
+Claude Code can't see the preview, so they run this command to check how many pages a resume takes. It
+needs Python 3 and Chrome.
 
 ```bash
 python3 tools/check.py
