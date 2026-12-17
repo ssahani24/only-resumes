@@ -20,11 +20,13 @@ description, add a role. Do those by following **Workflows** and **Writing rules
 
 ## Versions: Original and Current
 
-- **Original** is the JSON block in `resume-editor.html`. It is committed to git. The editor's
-  **Roll back to original** button returns to exactly this.
-- **Current** is the owner's working draft, kept in the browser. It exists only while it differs from
-  the Original; when they match there is just one version. You cannot see it. If you need it, ask
-  the owner to click **Export JSON** and give you the file.
+- **Original** is the JSON block in `resume-editor.html`: the fictional sample. It is committed to git.
+  The editor labels it **Sample**, and its **Load sample** button returns to exactly this.
+- **Current** is the working draft, kept in the browser. It exists only while it differs from the
+  Original. You cannot see it. If you need it, ask the owner to click **Export JSON** and give you the file.
+- **Checkpoints** are up to 10 copies of Current that the user saved, kept in the same browser. Export
+  does not include them. Importing, restoring, and loading or deleting the sample warn first when Current
+  has changes that are in no checkpoint.
 - **Do not change the Original unless the owner explicitly asks** ("update the original", "make this
   the original", "promote this draft"). By default, produce a draft.
 
@@ -41,7 +43,7 @@ The owner pastes this file plus an exported JSON and says what they want.
    how many pages it will take (see **Page budget**).
 
 The owner then clicks **Import JSON**. It becomes the Current draft, they compare it against the
-Original with the toggle, and **Roll back to original** discards it.
+Original with the toggle, and **Undo** (shown briefly) or a checkpoint brings the previous resume back.
 
 ### B. Agent with file access: make a draft (default)
 
@@ -58,8 +60,8 @@ Original with the toggle, and **Roll back to original** discards it.
 2. Run `python3 tools/check.py` (no argument checks the Original).
 3. Show the diff. Commit only if the owner asks (see **Git**).
 
-After a promote, a browser that still holds an older draft shows a "The original changed" notice;
-the owner can roll back to pick up the new Original.
+After a promote, a browser that already holds a draft keeps showing that draft; **Load sample** picks up
+the new Original.
 
 ### D. Design changes (only when asked)
 
