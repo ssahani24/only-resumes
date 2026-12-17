@@ -354,7 +354,6 @@ fieldset.formset:disabled .bullet textarea.ctx { color: #5b6470; }
     <button class="btn" id="btnRollback" hidden title="Discard the current draft and go back to the original">Roll back to original</button>
     <button class="btn" id="btnImport" title="Load a JSON backup">Import JSON</button>
     <button class="btn" id="btnExport" title="Save all fields as a JSON file">Export JSON</button>
-    <button class="btn" id="btnLlm" title="Export current draft as llm-handoff.json for drafts/llm-handoff.json (temporary LLM handoff)">LLM</button>
     <button class="btn primary" id="btnPdf" title="Opens the print dialog. Choose “Save as PDF”.">Download PDF</button>
   </div>
   <div class="split">
@@ -1186,36 +1185,6 @@ fieldset.formset:disabled .bullet textarea.ctx { color: #5b6470; }
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
-
-  // Temporary UI -> LLM handoff export (see AGENTS.md; intended to be removed or enhanced later).
-  $('btnLlm').addEventListener('click', async () => {
-    const filename = 'llm-handoff.json';
-    const text = JSON.stringify(data, null, 2) + '\n';
-    if (typeof window.showSaveFilePicker === 'function') {
-      try {
-        const handle = await window.showSaveFilePicker({
-          suggestedName: filename,
-          types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }]
-        });
-        const w = await handle.createWritable();
-        await w.write(text);
-        await w.close();
-        toast('Saved ' + handle.name + ' for LLM handoff', null, 6000);
-        return;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-      }
-    }
-    const blob = new Blob([text], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toast('Exported ' + filename + ' — save or move it to drafts/' + filename, null, 8000);
   });
 
   $('btnImport').addEventListener('click', () => $('importFile').click());

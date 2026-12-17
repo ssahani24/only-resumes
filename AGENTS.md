@@ -13,7 +13,6 @@ description, add a role. Do those by following **Workflows** and **Writing rules
 |---|---|
 | `resume-editor.html` | The editor, the print design, and the **Original** content (a JSON block, `<script type="application/json" id="original-data">`). Opens directly in Chrome; no build step. |
 | `drafts/` | Draft versions as JSON. Same schema as the Original. Gitignored: they hold personal content and stay on your machine. |
-| `drafts/llm-handoff.json` | Optional temporary UI export from the editor's **LLM** button (see Workflow B — ask before using). |
 | `tools/check.py` | Page-count check (headless Chrome, standard-library Python). |
 | `fonts/resume-fonts.css` | The typeface, embedded as base64 (~230 KB, generated). Don't read or edit it by hand. |
 | `tools/build_fonts.py` | Regenerates `fonts/resume-fonts.css` from Source Sans 3 (needs `pip install fonttools brotli`). |
@@ -51,17 +50,6 @@ Original with the toggle, and **Roll back to original** discards it.
 3. Run `python3 tools/check.py drafts/<file>.json` and note the page count (see **Page budget**).
 4. Report: the file path, a short before/after list of changes, and the check result including body
    font size. Tell the owner to open the editor and use **Import JSON** on that file.
-
-**Temporary "LLM" button handoff (`drafts/llm-handoff.json`):** The editor has an **LLM** button
-that exports the browser's Current draft as `llm-handoff.json` (which the owner saves or moves into
-`drafts/llm-handoff.json`, since `file://` pages cannot write directly into repo folders).
-- **Important:** The **LLM** button is a temporary workaround — the owner did not intend it as a
-  long-term solution, and it is meant to be removed or enhanced in the future. **Ask the owner
-  before utilizing `drafts/llm-handoff.json`** rather than relying on it automatically.
-- When the owner confirms using it: read `drafts/llm-handoff.json` before editing so any UI changes
-  are preserved and included in your edit. Write your output to a **new** dated/versioned file in
-  `drafts/` (e.g. `drafts/YYYY-MM-DD-<short-slug>.json`, or `-v2`, `-v3` for follow-up revisions)
-  and leave `drafts/llm-handoff.json` intact so earlier versions can be reverted easily.
 
 ### C. Promote to the Original (only when asked)
 
