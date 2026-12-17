@@ -154,7 +154,7 @@ body {
   color: var(--ui-ink);
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-.app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+.app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; height: 100vh; }
 
 /* Toolbar */
 .bar {
@@ -166,7 +166,11 @@ body {
 }
 .bar h1 { font-size: 14px; font-weight: 650; margin: 0 8px 0 0; letter-spacing: 0.01em; }
 .bar .spacer { flex: 1; }
-.bar .saved { color: var(--ui-sub); font-size: 12px; min-width: 90px; }
+.bar .saved { color: var(--ui-sub); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Beside the split view the toolbar stays on one line: drop labels before anything wraps. */
+@media (min-width: 901px) { .bar { flex-wrap: nowrap; } .bar > :not(.saved):not(.spacer) { flex: none; } .bar .saved { flex: 0 1 auto; } }
+@media (min-width: 901px) and (max-width: 1180px) { .bar { gap: 8px; padding: 10px 12px; } .accent-pick span { display: none; } }
+@media (min-width: 901px) and (max-width: 1060px) { .bar h1 { display: none; } }
 .btn {
   appearance: none; border: 1px solid var(--ui-line-strong); background: #fff; color: var(--ui-ink);
   font: inherit; font-weight: 550; padding: 6px 11px; border-radius: 6px; cursor: pointer;
@@ -296,11 +300,15 @@ details.sec > summary .count { color: var(--ui-sub); font-weight: 500; font-size
 .accent-pick input:disabled { opacity: .45; cursor: not-allowed; }
 
 fieldset.formset { border: 0; margin: 0; padding: 0; min-width: 0; }
-fieldset.formset:disabled .add, fieldset.formset:disabled .tools { display: none; }
+fieldset.formset:disabled .add, fieldset.formset:disabled .tools, fieldset.formset:disabled .clear-all { display: none; }
+.clear-all { display: flex; align-items: center; gap: 10px; margin: 18px 2px 0; }
+.clear-all .btn { color: var(--ui-bad-ink); border-color: var(--ui-bad-line); }
+.clear-all .btn:hover { background: var(--ui-bad-bg); }
+.clear-all .hint { margin: 0; }
 fieldset.formset:disabled input[type=text], fieldset.formset:disabled textarea { background: #f7f8fa; color: var(--ui-ink); }
 fieldset.formset:disabled .bullet textarea.ctx { color: #5b6470; }
 
-/* Fields that differ from the sample (only while sample text remains) */
+/* Fields that differ from the Original */
 .f input.chg, .f textarea.chg, .line-item input.chg, .skill-item .chg, .edu-item input.chg { border-color: #e0a84a; background: #fffaf0; }
 .bullet textarea.chg { background: #fffaf0; border-top-color: #e0a84a; border-right-color: #e0a84a; border-bottom-color: #e0a84a; }
 
@@ -381,18 +389,17 @@ dialog.guard p { margin: 0 0 16px; }
   <div class="bar">
     <h1>Resume Editor</h1>
     <div id="versions" class="versions"></div>
-    <label class="accent-pick" title="Accent color">Accent <input type="color" id="accent"></label>
+    <label class="accent-pick" title="Accent color"><span>Accent</span> <input type="color" id="accent"></label>
     <button class="btn" id="btnClear" hidden title="Clear the sample content and start with empty fields">Delete sample data</button>
     <span class="spacer"></span>
     <span class="saved" id="saved" aria-live="polite"></span>
-    <button class="btn" id="btnSample" hidden title="Replace the current resume with the sample">Load sample</button>
     <div class="cp" id="cp">
       <button class="btn" id="btnCheckpoint">Save checkpoint</button>
       <button class="btn" id="btnCpMenu" aria-expanded="false" aria-controls="cpMenu" aria-label="Saved checkpoints"><span id="cpCount">0</span> <span aria-hidden="true">▾</span></button>
       <div class="cp-menu" id="cpMenu" hidden></div>
     </div>
-    <button class="btn" id="btnImport" title="Load a JSON backup">Import JSON</button>
-    <button class="btn" id="btnExport" title="Save all fields as a JSON file">Export JSON</button>
+    <button class="btn" id="btnImport" title="Load a resume from a JSON file">Import</button>
+    <button class="btn" id="btnExport" title="Save this resume as a JSON file">Export</button>
     <button class="btn primary" id="btnPdf" title="Opens the print dialog. Choose “Save as PDF”.">Download PDF</button>
   </div>
   <div class="split">
@@ -667,11 +674,12 @@ dialog.guard p { margin: 0 0 16px; }
 
   /* ------------------------------------------------------------------
      Versions
-     ORIGINAL = the sample: the JSON block in this file (read-only here).
-     Current  = the working draft, kept in the browser only while it
-                differs from the sample. When the two are identical
-                there is just one version: the sample.
+     SAMPLE      = the JSON block in this file.
      Checkpoints = copies of Current the user chose to keep (below).
+     Original    = what Current is compared with: the oldest checkpoint,
+                   or the sample until there is one. Read-only.
+     Current     = the working draft. When it matches the Original there
+                   is just one version to show.
      ------------------------------------------------------------------ */
   let originalError = '';
   function readOriginal() {
@@ -682,10 +690,10 @@ dialog.guard p { margin: 0 0 16px; }
       return {};
     }
   }
-  const ORIGINAL = normalize(readOriginal());
-  const ORIGINAL_JSON = JSON.stringify(ORIGINAL);
+  const SAMPLE = normalize(readOriginal());
+  const SAMPLE_JSON = JSON.stringify(SAMPLE);
 
-  const sameAsOriginal = (d) => JSON.stringify(d) === ORIGINAL_JSON;
+  const sameAsSample = (d) => JSON.stringify(d) === SAMPLE_JSON;
 
   /** Text that only comes from the sample (not titles, places or skills, which a real resume may share). */
   function ownText(d) {
@@ -696,7 +704,7 @@ dialog.guard p { margin: 0 0 16px; }
     d.education.forEach((x) => out.push(x.school));
     return out.filter((t) => t.trim());
   }
-  const SAMPLE_TEXT = new Set(ownText(ORIGINAL));
+  const SAMPLE_TEXT = new Set(ownText(SAMPLE));
   const hasSampleText = (d) => ownText(d).some((t) => SAMPLE_TEXT.has(t));
 
   /** Same headings and accent, one empty entry per section. */
@@ -725,7 +733,7 @@ dialog.guard p { margin: 0 0 16px; }
         draft = normalize(JSON.parse(raw));      // autosave from the first version of the editor
         localStorage.removeItem(OLD_STORE_KEY);
       }
-      if (!draft || sameAsOriginal(draft)) { localStorage.removeItem(STORE_KEY); return null; }
+      if (!draft || sameAsSample(draft)) { localStorage.removeItem(STORE_KEY); return null; }
       return draft;
     } catch (e) { storageOk = false; return null; }
   }
@@ -739,7 +747,7 @@ dialog.guard p { margin: 0 0 16px; }
     saveTimer = null;
     if (conflict) { $('saved').textContent = 'Autosave paused'; return; }
     try {
-      if (sameAsOriginal(data)) {
+      if (sameAsSample(data)) {
         localStorage.removeItem(STORE_KEY);
         $('saved').textContent = 'No edits';
       } else {
@@ -769,10 +777,13 @@ dialog.guard p { margin: 0 0 16px; }
       return true;
     } catch (e) { return false; }
   }
-  let checkpoints = [], checkpointJson = new Set();
+  let checkpoints = [], checkpointJson = new Set(), original = SAMPLE, originalJson = SAMPLE_JSON;
+  const ownOriginal = () => checkpoints.length > 0;
   function setCheckpoints(list) {
     checkpoints = list;
     checkpointJson = new Set(list.map((c) => JSON.stringify(c.data)));
+    original = list.length ? list[list.length - 1].data : SAMPLE;   // the list is newest first
+    originalJson = JSON.stringify(original);
   }
   setCheckpoints(readCheckpoints());
 
@@ -783,13 +794,13 @@ dialog.guard p { margin: 0 0 16px; }
     try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch (e) { /* ignore */ }
   }
 
-  let data = load() || clone(ORIGINAL);           // the Current draft (equals the original when there are no edits)
+  let data = load() || clone(SAMPLE);           // the Current draft (equals the original when there are no edits)
   let view = 'current';                          // 'current' | 'original' (read-only)
-  const hasEdits = () => !sameAsOriginal(data);
+  const hasEdits = () => JSON.stringify(data) !== originalJson;
   const viewingOriginal = () => view === 'original' && hasEdits();
-  const shown = () => (viewingOriginal() ? ORIGINAL : data);
+  const shown = () => (viewingOriginal() ? original : data);
   const inCheckpoint = () => checkpointJson.has(JSON.stringify(data));
-  const nothingToLose = () => !hasEdits() || isBlank(data) || inCheckpoint();
+  const nothingToLose = () => sameAsSample(data) || isBlank(data) || inCheckpoint();
   const ui = Object.assign({ open: { header: true, summary: true, experience: true, projects: true, skills: true, education: true } }, loadUI());
 
   /* ------------------------------------------------------------------
@@ -977,7 +988,8 @@ dialog.guard p { margin: 0 0 16px; }
 
   const val = (p) => esc(getPath(shown(), p));
   /** ' chg' when this field differs from the original (only marked while editing the draft). */
-  const chg = (p) => (!viewingOriginal() && hasEdits() && hasSampleText(data) && getPath(ORIGINAL, p) !== getPath(data, p) ? ' chg' : '');
+  const marksOn = () => ownOriginal() || hasSampleText(data);   // no marks against a sample that was cleared
+  const chg = (p) => (!viewingOriginal() && hasEdits() && marksOn() && getPath(original, p) !== getPath(data, p) ? ' chg' : '');
   const textInput = (p, label, ph) =>
     '<label class="f"><span>' + label + '</span><input type="text" class="' + chg(p) + '" data-path="' + p + '" value="' + val(p) + '" placeholder="' + esc(ph || '') + '"></label>';
   const textArea = (p, label, ph) =>
@@ -1023,8 +1035,9 @@ dialog.guard p { margin: 0 0 16px; }
         '<button class="btn sm" data-ui="keepMine">Keep this one</button></span></div>';
     }
     if (viewingOriginal()) {
-      b += '<div class="banner info"><strong>Viewing the sample (read-only).</strong> Your resume is untouched. ' +
-        '<span class="banner-actions"><button class="btn sm" data-ui="current">Back to current</button></span></div>';
+      b += '<div class="banner info"><strong>Viewing ' + (ownOriginal() ? 'your original' : 'the sample') + ' (read-only).</strong> Your current resume is untouched. ' +
+        '<span class="banner-actions"><button class="btn sm" data-ui="current">Back to current</button>' +
+        '<button class="btn sm" data-ui="rollback">' + (ownOriginal() ? 'Roll back to original' : 'Load sample') + '</button></span></div>';
     } else if (!ui.started) {
       b += '<div class="banner info" id="startHint"><strong>This is a sample resume.</strong> ' +
         'Start here: use <strong>Delete sample data</strong> above to clear it and add your own.</div>';
@@ -1085,6 +1098,8 @@ dialog.guard p { margin: 0 0 16px; }
         bare('education.' + i + '.date', 'Date') + tools('education', i, d.education.length, 'entry') + '</div>'
       ).join('') + addBtn('education', 'edu', 'Add education'));
 
+    h += '<div class="clear-all"><button class="btn" data-ui="clearAll">Clear all</button><span class="hint">Empties every field. Section headings stay.</span></div>';
+
     // A disabled fieldset makes every field and button read-only in one go.
     $('form').innerHTML = banners() + '<fieldset class="formset"' + (viewingOriginal() ? ' disabled' : '') + '>' + h + '</fieldset>';
   }
@@ -1094,17 +1109,17 @@ dialog.guard p { margin: 0 0 16px; }
      ------------------------------------------------------------------ */
   function updateVersionUI() {
     const el = $('versions'), edited = hasEdits();
-    if (edited && !ui.started) { ui.started = true; saveUI(); }
+    const label = ownOriginal() ? 'Original' : 'Sample';
+    if (!sameAsSample(data) && !ui.started) { ui.started = true; saveUI(); }
     if (!edited) {
-      el.innerHTML = '<span class="vsolo" title="You have not changed the sample yet">Sample <span class="vsub">no edits</span></span>';
+      el.innerHTML = '<span class="vsolo" title="The current resume matches ' + (ownOriginal() ? 'your original' : 'the sample') + '">' + label + ' <span class="vsub">no edits</span></span>';
     } else {
       el.innerHTML = '<div class="seg" role="group" aria-label="Version shown">' +
-        '<button data-view="original" aria-pressed="' + (view === 'original') + '" title="The sample resume (read-only)">Sample</button>' +
+        '<button data-view="original" aria-pressed="' + (view === 'original') + '" title="' + (ownOriginal() ? 'Your first checkpoint' : 'The sample resume') + ' (read-only)">' + label + '</button>' +
         '<button data-view="current" aria-pressed="' + (view === 'current') + '" title="The resume you are editing">Current</button>' +
         '</div>';
     }
-    $('btnSample').hidden = !edited;
-    $('btnClear').hidden = viewingOriginal() || !hasSampleText(data);
+    $('btnClear').hidden = !!ui.sampleCleared || viewingOriginal() || !hasSampleText(data);
     $('btnClear').classList.toggle('start', !ui.started);
     if (ui.started && $('startHint')) $('startHint').remove();
     updateCheckpointUI();
@@ -1130,9 +1145,10 @@ dialog.guard p { margin: 0 0 16px; }
      Replacing the current resume (import, restore, delete or load the sample)
      Warns only when the current resume has changes that are in no checkpoint.
      ------------------------------------------------------------------ */
-  function guard(detail) {
+  function guard(detail, title) {
     if (nothingToLose()) return Promise.resolve(true);
     const full = checkpoints.length >= CP_MAX;
+    $('guardTitle').textContent = title || 'Your current resume will be replaced';
     $('guardText').textContent = (detail ? detail + ' ' : '') + 'Changes you haven’t saved as a checkpoint will be lost.' +
       (full ? ' All ' + CP_MAX + ' checkpoints are used, so you can export a copy instead.' : '');
     $('guardKeep').textContent = full ? 'Export and continue' : 'Save checkpoint and continue';
@@ -1155,8 +1171,8 @@ dialog.guard p { margin: 0 0 16px; }
   }
   $('guard').addEventListener('submit', (e) => { e.preventDefault(); answerGuard(e.submitter ? e.submitter.value : 'cancel'); });
   $('guard').addEventListener('close', () => { if (!$('guard').open) answerGuard('cancel'); });   // Escape
-  async function replaceResume(next, msg, detail) {
-    if (JSON.stringify(next) !== JSON.stringify(data) && !(await guard(detail))) return false;
+  async function replaceResume(next, msg, detail, title) {
+    if (JSON.stringify(next) !== JSON.stringify(data) && !(await guard(detail, title))) return false;
     const prev = data;
     data = next;
     view = 'current';
@@ -1164,10 +1180,20 @@ dialog.guard p { margin: 0 0 16px; }
     toast(msg, { restore: prev }, 10000);
     return true;
   }
-  const loadSample = () => replaceResume(clone(ORIGINAL), 'Loaded the sample');
-  async function clearSample() {
+  const rollBack = () => replaceResume(clone(original), ownOriginal() ? 'Rolled back to your original' : 'Loaded the sample');
+  /** Used by "Delete sample data" (shown until the sample has been cleared once) and "Clear all". */
+  async function clearAll() {
     if (!ui.started) { ui.started = true; saveUI(); updateVersionUI(); }
-    if (!(await replaceResume(blankFrom(data), 'Sample data deleted', 'This clears every field, including anything you typed.'))) return;
+    if (isBlank(data)) { toast('All fields are already empty'); return; }
+    const firstTime = !ui.sampleCleared && hasSampleText(data);
+    if (!(await replaceResume(blankFrom(data), firstTime ? 'Sample data deleted' : 'All fields cleared',
+      'This clears every field, including anything you typed.', 'All fields will be cleared'))) return;
+    if (firstTime) {
+      ui.sampleCleared = true;
+      saveUI();
+      updateVersionUI();
+      undoInfo.unclear = true;              // undoing brings the sample back, so the button returns too
+    }
     const first = $('form').querySelector('[data-path="name"]');
     if (first) first.focus();
   }
@@ -1175,27 +1201,38 @@ dialog.guard p { margin: 0 0 16px; }
   /* ------------------------------------------------------------------
      Checkpoints
      ------------------------------------------------------------------ */
+  /** Saving the first checkpoint or deleting the oldest one changes the Original, so redraw what is compared with it. */
+  let shownOriginal = originalJson;
+  function checkpointsChanged() {
+    if (shownOriginal !== originalJson) {
+      shownOriginal = originalJson;
+      if (!hasEdits()) view = 'current';
+      renderForm();
+      renderPreview();
+    }
+    updateVersionUI();
+  }
   function saveCheckpoint() {
     const list = readCheckpoints();
     if (list.length >= CP_MAX) {           // another tab may have filled the last slot
       setCheckpoints(list);
-      updateCheckpointUI();
+      checkpointsChanged();
       toast('All ' + CP_MAX + ' checkpoints are used. Delete one to save another.');
       return false;
     }
     list.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), savedAt: new Date().toISOString(), data: clone(data) });
     const ok = writeCheckpoints(list);
-    updateCheckpointUI();
-    toast(ok ? 'Checkpoint saved (' + list.length + ' of ' + CP_MAX + ')'
-      : 'Checkpoint not saved: browser storage is full or blocked. Use Export JSON instead.', null, ok ? 4000 : 10000);
+    checkpointsChanged();
+    toast(ok && list.length === 1 ? 'Checkpoint saved. This is now your Original.' : ok ? 'Checkpoint saved (' + list.length + ' of ' + CP_MAX + ')'
+      : 'Checkpoint not saved: browser storage is full or blocked. Use Export instead.', null, ok ? 4000 : 10000);
     return ok;
   }
   function deleteCheckpoint(id) {
     const list = readCheckpoints(), i = list.findIndex((c) => c.id === id);
-    if (i < 0) { setCheckpoints(list); updateCheckpointUI(); return; }
+    if (i < 0) { setCheckpoints(list); checkpointsChanged(); return; }
     const [item] = list.splice(i, 1);
     const ok = writeCheckpoints(list);
-    updateCheckpointUI();
+    checkpointsChanged();
     if (ok) toast('Checkpoint deleted', { checkpoint: item }, 8000);
     else toast('Could not delete: browser storage is blocked.');
   }
@@ -1205,7 +1242,7 @@ dialog.guard p { margin: 0 0 16px; }
     list.push(item);
     list.sort((a, b) => (a.savedAt < b.savedAt ? 1 : -1));
     if (!writeCheckpoints(list)) toast('Could not undo: browser storage is full or blocked.');
-    updateCheckpointUI();
+    checkpointsChanged();
   }
   function when(iso) {
     const d = new Date(iso);
@@ -1214,7 +1251,7 @@ dialog.guard p { margin: 0 0 16px; }
   function updateCheckpointUI() {
     const b = $('btnCheckpoint'), n = checkpoints.length;
     const why = viewingOriginal() ? 'Switch to Current to save a checkpoint'
-      : !hasEdits() || isBlank(data) ? 'Nothing to save yet'
+      : sameAsSample(data) || isBlank(data) ? 'Nothing to save yet'
       : inCheckpoint() ? 'This version is already saved'
       : n >= CP_MAX ? 'Limit reached. Delete one to save another.' : '';
     b.disabled = !!why;
@@ -1223,13 +1260,13 @@ dialog.guard p { margin: 0 0 16px; }
     const now = JSON.stringify(data);
     const html = '<strong>Checkpoints</strong> <span class="vsub">' + n + ' of ' + CP_MAX + '</span>' +
       (n >= CP_MAX ? '<p class="full">Limit reached. Delete one to save another.</p>' : '') +
-      (n ? '<ul>' + checkpoints.map((c) => {
+      (n ? '<ul>' + checkpoints.map((c, i) => {
         const name = c.data.name.trim() || 'Untitled resume', t = when(c.savedAt), cur = JSON.stringify(c.data) === now;
         const label = esc(name + ', ' + t);
-        return '<li><span class="who"><b>' + esc(name) + '</b><span>' + esc(t) + (cur ? ' · current' : '') + '</span></span>' +
+        return '<li><span class="who"><b>' + esc(name) + '</b><span>' + esc(t) + (i === n - 1 ? ' · Original' : '') + (cur ? ' · current' : '') + '</span></span>' +
           '<button class="btn sm" data-cp="restore" data-id="' + esc(c.id) + '" aria-label="Restore ' + label + '"' + (cur ? ' disabled' : '') + '>Restore</button>' +
           '<button class="icon del" data-cp="delete" data-id="' + esc(c.id) + '" title="Delete checkpoint" aria-label="Delete ' + label + '">' + ICONS.del + '</button></li>';
-      }).join('') + '</ul>' : '<p>No checkpoints yet. Save one to keep a copy you can come back to.</p>') +
+      }).join('') + '</ul>' : '<p>No checkpoints yet. The first one you save becomes your Original.</p>') +
       '<p>Saved in this browser only. Export to keep a copy.</p>';
     const menu = $('cpMenu');
     if (menu.dataset.html !== html) { menu.innerHTML = html; menu.dataset.html = html; }   // skip rebuilding on every keystroke
@@ -1268,9 +1305,10 @@ dialog.guard p { margin: 0 0 16px; }
 
   /* Other tabs: keep the checkpoint list in step, and never overwrite a different resume silently. */
   window.addEventListener('storage', (e) => {
-    if (e.key === CP_KEY || e.key === null) { setCheckpoints(readCheckpoints()); updateCheckpointUI(); }
+    if (e.key === CP_KEY || e.key === null) { setCheckpoints(readCheckpoints()); checkpointsChanged(); }
+    if (e.key === UI_KEY) { const o = loadUI(); ui.started = o.started; ui.sampleCleared = o.sampleCleared; updateVersionUI(); }
     if (e.key !== STORE_KEY) return;
-    const other = load() || clone(ORIGINAL);
+    const other = load() || clone(SAMPLE);
     const differs = JSON.stringify(other) !== JSON.stringify(data);
     if (differs === conflict) return;
     conflict = differs;
@@ -1282,7 +1320,7 @@ dialog.guard p { margin: 0 0 16px; }
     conflict = false;
     if (!useOther) { refreshAll(); save(); return; }
     const prev = data;
-    data = load() || clone(ORIGINAL);
+    data = load() || clone(SAMPLE);
     view = 'current';
     refreshAll();
     toast('Loaded the version from the other tab', { restore: prev }, 10000);
@@ -1311,8 +1349,8 @@ dialog.guard p { margin: 0 0 16px; }
     if (!p || viewingOriginal()) return;
     const wasEdited = hasEdits();
     setPath(data, p, t.type === 'checkbox' ? t.checked : t.value);
-    const marks = hasSampleText(data);
-    if (t.type !== 'checkbox') t.classList.toggle('chg', marks && getPath(ORIGINAL, p) !== t.value);
+    const marks = marksOn();
+    if (t.type !== 'checkbox') t.classList.toggle('chg', marks && getPath(original, p) !== t.value);
     if (!marks || (wasEdited && !hasEdits())) form.querySelectorAll('.chg').forEach((x) => x.classList.remove('chg'));
     changed();
   });
@@ -1337,6 +1375,7 @@ dialog.guard p { margin: 0 0 16px; }
     undoInfo = null;
     $('toast').classList.remove('show');
     if (u.checkpoint) { undoDelete(u.checkpoint); return; }
+    if (u.unclear) { ui.sampleCleared = false; saveUI(); }
     if (u.restore) {                       // undo a replaced resume
       data = u.restore;
       view = 'current';
@@ -1355,6 +1394,8 @@ dialog.guard p { margin: 0 0 16px; }
       const a = uiBtn.dataset.ui;
       if (a === 'current') setView('current');
       else if (a === 'useOther' || a === 'keepMine') resolveConflict(a === 'useOther');
+      else if (a === 'rollback') rollBack();
+      else if (a === 'clearAll') clearAll();
       return;
     }
     const btn = e.target.closest('button[data-act]');
@@ -1397,8 +1438,7 @@ dialog.guard p { margin: 0 0 16px; }
     const b = e.target.closest('button[data-view]');
     if (b) setView(b.dataset.view);
   });
-  $('btnSample').addEventListener('click', loadSample);
-  $('btnClear').addEventListener('click', clearSample);
+  $('btnClear').addEventListener('click', clearAll);
 
   const accent = $('accent');
   accent.addEventListener('input', () => {
@@ -1419,7 +1459,7 @@ dialog.guard p { margin: 0 0 16px; }
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  $('btnExport').addEventListener('click', () => exportJson(shown(), hasEdits() && !viewingOriginal() ? 'draft' : 'sample'));
+  $('btnExport').addEventListener('click', () => exportJson(shown(), hasEdits() && !viewingOriginal() ? 'draft' : ownOriginal() ? 'original' : 'sample'));
 
   $('btnImport').addEventListener('click', () => $('importFile').click());
   $('importFile').addEventListener('change', async (e) => {
@@ -1463,7 +1503,7 @@ dialog.guard p { margin: 0 0 16px; }
   renderForm();
   updateVersionUI();
   renderPreview();
-  $('saved').textContent = !storageOk ? 'Autosave unavailable — use Export' : (hasEdits() ? 'Draft restored' : 'No edits');
+  $('saved').textContent = !storageOk ? 'Autosave unavailable — use Export' : (sameAsSample(data) ? 'No edits' : 'Draft restored');
 
   // Web fonts change line wrapping, so re-measure once they arrive.
   if (document.fonts) {

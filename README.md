@@ -8,8 +8,9 @@ then save as PDF. No build step and no backend. The resume in this repo is ficti
 Open `resume-editor.html` in Chrome and click **Delete sample data** to start your own resume.
 
 - Edits save automatically in your browser's local storage and are not uploaded.
-- **Save checkpoint** keeps up to 10 copies you can restore later, also in that browser only.
-- Use **Export JSON** and **Import JSON** to back up a resume or move it to another browser.
+- **Save checkpoint** keeps up to 10 copies you can restore later, also in that browser only. The first
+  one becomes your **Original**, which later edits are compared with.
+- Use **Export** and **Import** to back up a resume or move it to another browser.
 
 ## Deploy to Vercel
 
