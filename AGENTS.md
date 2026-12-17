@@ -16,6 +16,8 @@ description, add a role. Do those by following **Workflows** and **Writing rules
 | `tools/check.py` | Page-count check (headless Chrome, standard-library Python). |
 | `fonts/resume-fonts.css` | The typeface, embedded as base64 (~230 KB, generated). Don't read or edit it by hand. |
 | `tools/build_fonts.py` | Regenerates `fonts/resume-fonts.css` from Source Sans 3 (needs `pip install fonttools brotli`). |
+| `docs/` | README screenshots, taken with the sample resume. Retake them if the editor's look changes; never with real content. |
+| `LICENSE` | MIT, for the code. The font has its own license, below. |
 | `fonts/OFL.txt` | Font license. "Resume Sans" is a modified Source Sans 3, renamed because "Source" is a Reserved Font Name. |
 
 ## Versions: Original and Current
